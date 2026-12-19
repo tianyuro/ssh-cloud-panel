@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SSH 云端面板</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,"PingFang SC",sans-serif;
+    background:#05060a;color:#f3f4f6;min-height:100vh;padding:20px;
+    background-image:
+      radial-gradient(500px circle at 10% 10%, rgba(56,189,248,.18), transparent 45%),
+      radial-gradient(500px circle at 90% 20%, rgba(129,140,248,.15), transparent 45%);
+  }
+  .wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  .card{background:rgba(17,20,28,.82);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:20px;backdrop-filter:blur(16px)}
+  h1{font-size:20px} h2{font-size:15px;margin-bottom:10px}
+  .muted{color:#9ca3af;font-size:13px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  input,textarea,select{width:100%;background:rgba(5,6,10,.7);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;color:#fff;font-size:14px;outline:none}
+  textarea{min-height:150px;font-family:monospace;margin-top:8px}
+  button{border:none;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#38bdf8,#818cf8);color:#05060a}
+  .log{margin-top:10px;background:#020308;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;font-family:monospace;font-size:12px;color:#86efac;min-height:80px;white-space:pre-wrap;overflow:auto;max-height:220px}
+
+  /* 强制端口弹窗 */
+  .modal-mask{
+    position:fixed;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);
+    display:flex;align-items:center;justify-content:center;z-index:999;padding:16px;
+  }
+  .modal{
+    width:420px;max-width:100%;background:rgba(17,20,28,.95);
+    border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:24px;
+    box-shadow:0 20px 60px rgba(0,0,0,.6);
+  }
+  .modal h2{font-size:17px;margin-bottom:8px}
+  .modal p{font-size:13px;color:#9ca3af;margin-bottom:14px}
+  .ports{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+  .port-btn{
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+    color:#fff;border-radius:10px;padding:10px;font-size:13px;font-weight:600;cursor:pointer;
+  }
+  .port-btn.active{background:linear-gradient(135deg,#38bdf8,#818cf8);color:#05060a;border-color:transparent}
+  .modal .row{display:flex;gap:10px;margin-top:12px}
+  .modal .row button{flex:1}
+</style>
+</head>
+<body>
+
+<!-- 强制弹窗：进入网站必须选择开放端口 -->
+<div class="modal-mask" id="portModal">
+  <div class="modal">
+    <h2>🔓 请选择要开放的端口</h2>
+    <p>进入主面板前必须选择要放行的端口，选完会自动尝试通过 SSH 放行。</p>
+
+    <div class="ports" id="portBtns">
+      <button class="port-btn active" data-port="80">80 (HTTP)</button>
+      <button class="port-btn" data-port="443">443 (HTTPS)</button>
+      <button class="port-btn" data-port="22">22 (SSH)</button>
+      <button class="port-btn" data-port="3000">3000</button>
+      <button class="port-btn" data-port="5000">5000</button>
+      <button class="port-btn" data-port="8080">8080</button>
+    </div>
+
+    <input id="customPort" placeholder="或输入自定义端口，如 9000" />
+    <div class="row">
+      <button onclick="confirmPort()">确认并进入面板</button>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="card">
+    <h1>⚡ SSH 云端服务器面板</h1>
+    <p class="muted">连接服务器 · 管理 Nginx 配置与网站文件</p>
+    <p class="muted" id="selectedPortTip" style="margin-top:6px;"></p>
+  </div>
+
+  <div class="card">
+    <h2>🔐 SSH 连接</h2>
+    <div class="grid">
+      <input id="host" placeholder="服务器 IP">
+      <input id="port" value="22" placeholder="端口">
+      <input id="user" value="root" placeholder="用户名">
+      <input id="password" type="password" placeholder="密码">
+    </div>
+    <button style="margin-top:10px" onclick="testConn()">测试连接</button>
+  </div>
+
+  <div class="card">
+    <h2>🌐 Nginx 配置</h2>
+    <input id="confName" placeholder="配置名，如 example.com">
+    <textarea id="confContent" placeholder="Nginx 配置内容"></textarea>
+    <button style="margin-top:8px" onclick="saveNginx()">保存并重启 Nginx</button>
+  </div>
+
+  <div class="card">
+    <h2>📁 网站文件</h2>
+    <input id="filePath" placeholder="/var/www/html/index.html">
+    <textarea id="fileContent" placeholder="文件内容"></textarea>
+    <button style="margin-top:8px" onclick="saveFile()">保存文件</button>
+  </div>
+
+  <div class="card">
+    <h2>📜 日志</h2>
+    <div class="log" id="log">等待操作...</div>
+  </div>
+</div>
+
+<script>
+const API = "https://你的后端地址"; // 后面换成 Render 地址
+
+let chosenPort = "80";
+
+// 选择按钮交互
+document.querySelectorAll('.port-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.port-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    chosenPort = btn.dataset.port;
+    document.getElementById('customPort').value = '';
+  };
+});
+
+function getSSH(){
+  return {
+    host: document.getElementById('host').value,
+    port: document.getElementById('port').value,
+    user: document.getElementById('user').value,
+    password: document.getElementById('password').value
+  };
+}
+function log(m){ document.getElementById('log').textContent = m; }
+
+// 强制选择端口后才能进
+function confirmPort(){
+  const custom = document.getElementById('customPort').value.trim();
+  const finalPort = custom || chosenPort;
+  if (!finalPort) return alert("请选择或输入端口");
+  localStorage.setItem("panel_port", finalPort);
+  document.getElementById('selectedPortTip').textContent = "已选择放行端口：" + finalPort;
+  document.getElementById('portModal').style.display = 'none';
+
+  // 如果已经填了 SSH 信息，自动尝试放行端口
+  const ssh = getSSH();
+  if (ssh.host && ssh.password) {
+    openFirewall(ssh, finalPort);
+  }
+}
+
+async function openFirewall(ssh, port){
+  log("正在尝试放行端口 " + port + " ...");
+  const r = await fetch(API + '/api/firewall/open', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ ssh, port })
+  });
+  const d = await r.json();
+  log(d.ok ? "✅ 端口已尝试放行\n" + (d.log||'') : "⚠️ 放行失败，请手动在云安全组放行：" + d.msg);
+}
+
+async function testConn(){
+  log('连接中...');
+  const r = await fetch(API + '/api/test', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(getSSH())
+  });
+  const d = await r.json();
+  log(d.ok ? '✅ 连接成功' : '❌ 失败：' + d.msg);
+}
+
+async function saveNginx(){
+  const r = await fetch(API + '/api/nginx/save', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      ssh: getSSH(),
+      name: document.getElementById('confName').value,
+      content: document.getElementById('confContent').value
+    })
+  });
+  const d = await r.json();
+  log(d.ok ? '✅ Nginx 保存成功\n' + (d.log||'') : '❌ ' + d.msg);
+}
+
+async function saveFile(){
+  const r = await fetch(API + '/api/web/save', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      ssh: getSSH(),
+      path: document.getElementById('filePath').value,
+      content: document.getElementById('fileContent').value
+    })
+  });
+  const d = await r.json();
+  log(d.ok ? '✅ 文件保存成功' : '❌ ' + d.msg);
+}
+</script>
+</body>
+</html>
