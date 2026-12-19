@@ -4,7 +4,7 @@ const cors = require("cors");
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "5mb" }));
+app.use(express.json({ limit: "20mb" }));
 
 // 通用 SSH 执行函数
 function sshExec(ssh, cmd) {
@@ -138,9 +138,46 @@ app.post("/api/web/save", async (req, res) => {
     return res.json({ ok: false, msg: "非法路径" });
   }
   try {
+    const dir = path.substring(0, path.lastIndexOf("/"));
+    if (dir) await sshExec(ssh, `mkdir -p "${dir}"`);
     const b64 = Buffer.from(content || "").toString("base64");
     const r = await sshExec(ssh, `echo ${b64} | base64 -d > "${path}"`);
     res.json({ ok: true, log: r.out + r.errOut });
+  } catch (e) {
+    res.json({ ok: false, msg: e.message });
+  }
+});
+
+// 9. 检测目录并初始化
+app.post("/api/web/init_dir", async (req, res) => {
+  const { ssh, dir, html } = req.body;
+  if (!dir || dir.includes("..")) {
+    return res.json({ ok: false, msg: "非法目录" });
+  }
+  try {
+    await sshExec(ssh, `mkdir -p "${dir}"`);
+    if (html) {
+      const b64 = Buffer.from(html).toString("base64");
+      await sshExec(ssh, `echo ${b64} | base64 -d > "${dir}/index.html"`);
+    }
+    const r = await sshExec(ssh, `chmod -R 755 "${dir}" && systemctl reload nginx`);
+    res.json({ ok: true, log: "目录已检测/创建完成\n" + r.out + r.errOut });
+  } catch (e) {
+    res.json({ ok: false, msg: e.message });
+  }
+});
+
+// 10. 上传文件
+app.post("/api/web/upload", async (req, res) => {
+  const { ssh, path, filename, content_base64 } = req.body;
+  if (!path || path.includes("..") || !filename || filename.includes("..")) {
+    return res.json({ ok: false, msg: "非法路径或文件名" });
+  }
+  try {
+    await sshExec(ssh, `mkdir -p "${path}"`);
+    const fullPath = `${path.replace(/\/$/, "")}/${filename}`;
+    const r = await sshExec(ssh, `echo ${content_base64} | base64 -d > "${fullPath}"`);
+    res.json({ ok: true, log: `已上传到 ${fullPath}\n` + r.out + r.errOut });
   } catch (e) {
     res.json({ ok: false, msg: e.message });
   }
