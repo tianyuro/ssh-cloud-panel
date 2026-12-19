@@ -22,37 +22,21 @@
   textarea{min-height:150px;font-family:monospace;margin-top:8px}
   button{border:none;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#38bdf8,#818cf8);color:#05060a}
   .log{margin-top:10px;background:#020308;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;font-family:monospace;font-size:12px;color:#86efac;min-height:80px;white-space:pre-wrap;overflow:auto;max-height:220px}
-
-  /* 强制端口弹窗 */
-  .modal-mask{
-    position:fixed;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);
-    display:flex;align-items:center;justify-content:center;z-index:999;padding:16px;
-  }
-  .modal{
-    width:420px;max-width:100%;background:rgba(17,20,28,.95);
-    border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:24px;
-    box-shadow:0 20px 60px rgba(0,0,0,.6);
-  }
-  .modal h2{font-size:17px;margin-bottom:8px}
-  .modal p{font-size:13px;color:#9ca3af;margin-bottom:14px}
+  .modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:999;padding:16px}
+  .modal{width:420px;max-width:100%;background:rgba(17,20,28,.95);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .modal h2{font-size:17px;margin-bottom:8px} .modal p{font-size:13px;color:#9ca3af;margin-bottom:14px}
   .ports{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
-  .port-btn{
-    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
-    color:#fff;border-radius:10px;padding:10px;font-size:13px;font-weight:600;cursor:pointer;
-  }
+  .port-btn{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#fff;border-radius:10px;padding:10px;font-size:13px;font-weight:600;cursor:pointer}
   .port-btn.active{background:linear-gradient(135deg,#38bdf8,#818cf8);color:#05060a;border-color:transparent}
-  .modal .row{display:flex;gap:10px;margin-top:12px}
-  .modal .row button{flex:1}
+  .row{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
 </style>
 </head>
 <body>
 
-<!-- 强制弹窗：进入网站必须选择开放端口 -->
 <div class="modal-mask" id="portModal">
   <div class="modal">
     <h2>🔓 请选择要开放的端口</h2>
     <p>进入主面板前必须选择要放行的端口，选完会自动尝试通过 SSH 放行。</p>
-
     <div class="ports" id="portBtns">
       <button class="port-btn active" data-port="80">80 (HTTP)</button>
       <button class="port-btn" data-port="443">443 (HTTPS)</button>
@@ -61,11 +45,8 @@
       <button class="port-btn" data-port="5000">5000</button>
       <button class="port-btn" data-port="8080">8080</button>
     </div>
-
     <input id="customPort" placeholder="或输入自定义端口，如 9000" />
-    <div class="row">
-      <button onclick="confirmPort()">确认并进入面板</button>
-    </div>
+    <div class="row"><button style="flex:1" onclick="confirmPort()">确认并进入面板</button></div>
   </div>
 </div>
 
@@ -91,14 +72,27 @@
     <h2>🌐 Nginx 配置</h2>
     <input id="confName" placeholder="配置名，如 example.com">
     <textarea id="confContent" placeholder="Nginx 配置内容"></textarea>
-    <button style="margin-top:8px" onclick="saveNginx()">保存并重启 Nginx</button>
+    <div class="row">
+      <button onclick="saveNginx()">保存并重启 Nginx</button>
+      <button onclick="initSiteDir()">检测目录并初始化站点</button>
+    </div>
   </div>
 
   <div class="card">
     <h2>📁 网站文件</h2>
     <input id="filePath" placeholder="/var/www/html/index.html">
     <textarea id="fileContent" placeholder="文件内容"></textarea>
-    <button style="margin-top:8px" onclick="saveFile()">保存文件</button>
+    <div class="row">
+      <button onclick="saveFile()">保存文件</button>
+    </div>
+
+    <hr style="border-color:rgba(255,255,255,.08);margin:16px 0">
+    <h2>📤 上传文件</h2>
+    <div class="grid">
+      <input id="uploadDir" placeholder="上传目录，如 /var/www/ceshi">
+      <input type="file" id="uploadFile">
+    </div>
+    <button style="margin-top:10px" onclick="uploadFile()">上传到服务器</button>
   </div>
 
   <div class="card">
@@ -108,11 +102,9 @@
 </div>
 
 <script>
-const API = "https://ssh-cloud-panel-f3b55.containers.snapdeploy.app"; // 后面换成 Render 地址
-
+const API = "https://ssh-cloud-panel-f3b55.containers.snapdeploy.app";
 let chosenPort = "80";
 
-// 选择按钮交互
 document.querySelectorAll('.port-btn').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.port-btn').forEach(b => b.classList.remove('active'));
@@ -132,7 +124,6 @@ function getSSH(){
 }
 function log(m){ document.getElementById('log').textContent = m; }
 
-// 强制选择端口后才能进
 function confirmPort(){
   const custom = document.getElementById('customPort').value.trim();
   const finalPort = custom || chosenPort;
@@ -140,12 +131,8 @@ function confirmPort(){
   localStorage.setItem("panel_port", finalPort);
   document.getElementById('selectedPortTip').textContent = "已选择放行端口：" + finalPort;
   document.getElementById('portModal').style.display = 'none';
-
-  // 如果已经填了 SSH 信息，自动尝试放行端口
   const ssh = getSSH();
-  if (ssh.host && ssh.password) {
-    openFirewall(ssh, finalPort);
-  }
+  if (ssh.host && ssh.password) openFirewall(ssh, finalPort);
 }
 
 async function openFirewall(ssh, port){
@@ -155,7 +142,7 @@ async function openFirewall(ssh, port){
     body: JSON.stringify({ ssh, port })
   });
   const d = await r.json();
-  log(d.ok ? "✅ 端口已尝试放行\n" + (d.log||'') : "⚠️ 放行失败，请手动在云安全组放行：" + d.msg);
+  log(d.ok ? "✅ 端口已尝试放行\n" + (d.log||'') : "⚠️ 放行失败：" + d.msg);
 }
 
 async function testConn(){
@@ -181,6 +168,26 @@ async function saveNginx(){
   log(d.ok ? '✅ Nginx 保存成功\n' + (d.log||'') : '❌ ' + d.msg);
 }
 
+async function initSiteDir(){
+  const confName = document.getElementById('confName').value.trim();
+  const confContent = document.getElementById('confContent').value;
+  let dir = "/var/www/" + (confName.split('.')[0] || "html");
+  const match = confContent.match(/root\s+([^;]+);/);
+  if (match) dir = match[1].trim();
+
+  log("正在检测目录：" + dir);
+  const r = await fetch(API + '/api/web/init_dir', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      ssh: getSSH(),
+      dir,
+      html: `<!DOCTYPE html><html><head><meta charset="utf-8"><title>站点已初始化</title></head><body style="background:#05060a;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><h1>🎉 站点目录 ${dir} 已初始化成功</h1></body></html>`
+    })
+  });
+  const d = await r.json();
+  log(d.ok ? '✅ 目录检测与初始化完成\n' + (d.log||'') : '❌ ' + d.msg);
+}
+
 async function saveFile(){
   const r = await fetch(API + '/api/web/save', {
     method:'POST', headers:{'Content-Type':'application/json'},
@@ -192,6 +199,30 @@ async function saveFile(){
   });
   const d = await r.json();
   log(d.ok ? '✅ 文件保存成功' : '❌ ' + d.msg);
+}
+
+async function uploadFile(){
+  const dir = document.getElementById('uploadDir').value.trim();
+  const fileInput = document.getElementById('uploadFile');
+  if (!dir || !fileInput.files.length) return alert("请填写上传目录并选择文件");
+  const file = fileInput.files[0];
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const base64 = reader.result.split(',')[1];
+    log("正在上传 " + file.name + " ...");
+    const r = await fetch(API + '/api/web/upload', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        ssh: getSSH(),
+        path: dir,
+        filename: file.name,
+        content_base64: base64
+      })
+    });
+    const d = await r.json();
+    log(d.ok ? "✅ 上传成功\n" + (d.log||'') : "❌ 上传失败：" + d.msg);
+  };
+  reader.readAsDataURL(file);
 }
 </script>
 </body>
