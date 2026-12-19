@@ -42,7 +42,7 @@ app.post("/api/test", async (req, res) => {
   }
 });
 
-// 2. 放行防火墙端口（新增）
+// 2. 放行防火墙端口
 app.post("/api/firewall/open", async (req, res) => {
   const { ssh, port } = req.body;
   const p = Number(port);
@@ -147,4 +147,4 @@ app.post("/api/web/save", async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log("SSH Panel API running on " + PORT));
+app.listen(PORT, "0.0.0.0", () => console.log("SSH Panel API running on " + PORT));
